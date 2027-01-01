@@ -1,62 +1,38 @@
-name: Build APK
+name: Build TV APK
 on:
   push:
+    branches: [main]
   workflow_dispatch:
 permissions:
   contents: write
+concurrency:
+  group: release
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
+      - name: Unpack the source zip
+        run: |
+          if [ -f LinkoraX-TV.zip ]; then unzip -o LinkoraX-TV.zip -x '.github/*'; fi
+          # An index.html uploaded to the repository root replaces the one in the app
+          if [ -f index.html ]; then cp index.html app/src/main/assets/index.html; fi
+      - name: Set version and update address
+        run: |
+          echo "VERSION_CODE=$((100 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
+          echo "<resources><string name=\"update_repo\">$GITHUB_REPOSITORY</string></resources>" > app/src/main/res/values/update.xml
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 17
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.9'
-      - name: Set version number
-        run: echo "N=$((GITHUB_RUN_NUMBER + 100))" >> "$GITHUB_ENV"
-
-      - name: Build phone APK (if LinkoraX.zip exists)
-        if: hashFiles('LinkoraX.zip') != ''
+          gradle-version: "8.9"
+      - run: gradle assembleDebug
+      - name: Publish release
         run: |
-          unzip -o LinkoraX.zip -d project
-          F=project/app/src/main/assets/index.html
-          if [ -f index.html ]; then
-            cp index.html $F
-            sed -i 's/function downloadJSON(name,obj){/&if(window.AndroidApp){AndroidApp.save(name,JSON.stringify(obj,null,2));return;}/' $F
-          fi
-          sed -i "s/versionCode .*/versionCode $N/; s/versionName .*/versionName '1.$N'/" project/app/build.gradle
-          printf '<resources><string name="update_repo">%s</string></resources>' "$GITHUB_REPOSITORY" > project/app/src/main/res/values/update.xml
-          gradle -p project assembleDebug
-          mkdir -p out
-          cp project/app/build/outputs/apk/debug/app-debug.apk out/LinkoraX.apk
-          cp out/LinkoraX.apk out/LinkoraX-1.$N.apk
-
-      - name: Build TV APK (if LinkoraX-TV.zip exists)
-        if: hashFiles('LinkoraX-TV.zip') != ''
-        run: |
-          unzip -o LinkoraX-TV.zip -d tv
-          # A new index.html in the repository replaces the one inside the zip
-          F=tv/app/src/main/assets/index.html
-          if [ -f index.html ]; then
-            cp index.html $F
-            sed -i 's/function downloadJSON(name,obj){/&if(window.AndroidApp){AndroidApp.save(name,JSON.stringify(obj,null,2));return;}/' $F
-          fi
-          sed -i "s/versionCode .*/versionCode $N/; s/versionName .*/versionName '1.$N-tv'/" tv/app/build.gradle
-          printf '<resources><string name="update_repo">%s</string></resources>' "$GITHUB_REPOSITORY" > tv/app/src/main/res/values/update.xml
-          # TV app must update itself from the TV APK, not the phone one
-          U=tv/app/src/main/java/com/linkorax/app/Updater.java
-          sed -i 's|"/LinkoraX-1\." + latest + "\.apk"|"/LinkoraX-TV.apk"|' $U
-          grep -q '"/LinkoraX-TV.apk"' $U
-          gradle -p tv assembleDebug
-          mkdir -p out
-          cp tv/app/build/outputs/apk/debug/*.apk out/LinkoraX-TV.apk
-
-      - name: Publish APK to Releases
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release create "v1.$N-$GITHUB_RUN_ATTEMPT" out/*.apk --latest --title "LinkoraX 1.$N" --notes "Download the APK below and install it."
+          cp app/build/outputs/apk/debug/*.apk "LinkoraX-1.$VERSION_CODE.apk"
+          gh release create "v1.$VERSION_CODE" "LinkoraX-1.$VERSION_CODE.apk" \
+            --title "LinkoraX TV 1.$VERSION_CODE" --notes "Automatic build" --latest
