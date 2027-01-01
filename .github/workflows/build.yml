@@ -34,5 +34,6 @@ jobs:
       - name: Publish release
         run: |
           cp app/build/outputs/apk/debug/*.apk "LinkoraX-1.$VERSION_CODE.apk"
-          gh release create "v1.$VERSION_CODE" "LinkoraX-1.$VERSION_CODE.apk" \
+          cp "LinkoraX-1.$VERSION_CODE.apk" LinkoraX-TV.apk
+          gh release create "v1.$VERSION_CODE" "LinkoraX-1.$VERSION_CODE.apk" LinkoraX-TV.apk \
             --title "LinkoraX TV 1.$VERSION_CODE" --notes "Automatic build" --latest
